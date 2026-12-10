@@ -1,0 +1,1873 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>FiberTrack O&M - ODF Rack & Core Management Portal</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    
+    <!-- Leaflet CSS & JS (Interactive Map) -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin=""/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+    
+    <!-- JSZip (For extracting KMZ files in browser) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            overflow-x: hidden;
+        }
+        .font-mono {
+            font-family: 'JetBrains Mono', monospace;
+        }
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 3px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+        /* Leaflet popup customization */
+        .leaflet-popup-content-wrapper {
+            border-radius: 12px;
+            box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.2);
+            padding: 0;
+            overflow: hidden;
+        }
+        .leaflet-popup-content {
+            margin: 0;
+            min-width: 250px;
+            max-width: 310px;
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-800 h-screen flex flex-col">
+
+    <!-- Top Navigation Header -->
+    <header class="bg-slate-900 text-white shadow-md z-30 shrink-0 border-b border-slate-800">
+        <div class="max-w-full mx-auto px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
+            
+            <!-- Brand & Local Save Indicator -->
+            <div class="flex items-center space-x-3">
+                <div class="bg-blue-600 p-2 rounded-xl shadow-inner flex items-center justify-center">
+                    <i data-lucide="network" class="w-5 h-5 text-white"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-base sm:text-lg font-bold tracking-tight">
+                            FiberTrack <span class="text-blue-400">O&M</span>
+                        </h1>
+                        <span id="saveStatusBadge" class="inline-flex items-center gap-1 text-[10px] font-medium bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 px-2 py-0.5 rounded-full">
+                            <i data-lucide="check-circle-2" class="w-3 h-3"></i> Saved Locally
+                        </span>
+                    </div>
+                    <p class="text-[11px] text-slate-400 hidden sm:block" id="loadedFileName">ODF Rack & KMZ Network Manager</p>
+                </div>
+            </div>
+
+            <!-- Action Toolbar -->
+            <div class="flex items-center flex-wrap gap-1.5 sm:gap-2">
+                <!-- Add New Site Button -->
+                <button onclick="openAddSiteModal()" class="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 active:bg-emerald-700 text-white text-xs font-semibold rounded-lg shadow-sm transition flex items-center gap-1.5">
+                    <i data-lucide="plus-circle" class="w-3.5 h-3.5"></i>
+                    <span>Add Site</span>
+                </button>
+
+                <!-- Upload KMZ/KML Button -->
+                <label for="kmzInput" class="cursor-pointer px-3 py-1.5 bg-blue-600 hover:bg-blue-500 active:bg-blue-700 text-white text-xs font-semibold rounded-lg shadow-sm transition flex items-center gap-1.5" title="Upload Google Earth KMZ or KML file">
+                    <i data-lucide="upload-cloud" class="w-3.5 h-3.5"></i>
+                    <span>Upload KMZ</span>
+                </label>
+                <input type="file" id="kmzInput" accept=".kmz,.kml" class="hidden" onchange="handleFileUpload(event)">
+
+                <!-- Export JSON Backup -->
+                <button onclick="exportBackupJSON()" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-lg border border-slate-700 transition flex items-center gap-1.5" title="Download full ODF & Site backup file">
+                    <i data-lucide="download" class="w-3.5 h-3.5 text-amber-400"></i>
+                    <span class="hidden md:inline">Backup</span>
+                </button>
+
+                <!-- Import JSON Backup -->
+                <label for="jsonImportInput" class="cursor-pointer px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-medium rounded-lg border border-slate-700 transition flex items-center gap-1.5" title="Restore ODF & Site backup file">
+                    <i data-lucide="folder-up" class="w-3.5 h-3.5 text-sky-400"></i>
+                    <span class="hidden md:inline">Restore</span>
+                </label>
+                <input type="file" id="jsonImportInput" accept=".json" class="hidden" onchange="importBackupJSON(event)">
+
+                <!-- Reset Sample -->
+                <button onclick="openResetConfirmModal()" class="p-1.5 bg-slate-800 hover:bg-slate-700 text-slate-400 hover:text-white rounded-lg border border-slate-700 transition" title="Reset to M-169 Demo Data">
+                    <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Mobile View Switcher Bar -->
+        <div class="md:hidden bg-slate-800 px-3 py-1.5 border-t border-slate-700 flex items-center justify-between text-xs">
+            <div class="flex items-center space-x-2 text-slate-300">
+                <span><strong class="text-blue-400" id="statSitesMob">0</strong> Sites</span>
+                <span>•</span>
+                <span><strong class="text-emerald-400" id="statCoresMob">0</strong> Active Cores</span>
+            </div>
+            <div class="flex bg-slate-900 rounded-lg p-0.5 border border-slate-700">
+                <button id="btnMobileList" onclick="switchMobileView('list')" class="px-2.5 py-1 rounded-md bg-blue-600 text-white font-medium">Sites</button>
+                <button id="btnMobileOdf" onclick="switchMobileView('odf')" class="px-2.5 py-1 rounded-md text-slate-300 font-medium">ODF Details</button>
+                <button id="btnMobileMap" onclick="switchMobileView('map')" class="px-2.5 py-1 rounded-md text-slate-300 font-medium">Map</button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Workspace: 3-Pane / Split Architecture -->
+    <main class="flex-1 flex flex-col md:flex-row overflow-hidden relative">
+        
+        <!-- LEFT PANEL: Global Smart Search & Sites List -->
+        <aside id="sidebarPanel" class="w-full md:w-[340px] lg:w-[360px] bg-white border-r border-slate-200 flex flex-col h-full z-20 shrink-0">
+            
+            <!-- Search Header -->
+            <div class="p-3 bg-slate-50 border-b border-slate-200 space-y-2 shrink-0">
+                <div class="relative">
+                    <i data-lucide="search" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                    <input 
+                        type="text" 
+                        id="searchInput" 
+                        oninput="filterRecords()"
+                        placeholder="Search Site (M-169), Destination, Core..." 
+                        class="w-full pl-9 pr-8 py-2 bg-white border border-slate-300 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-blue-500 transition shadow-sm"
+                    >
+                    <button id="clearSearchBtn" onclick="clearSearch()" class="hidden absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 p-1">
+                        <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                    </button>
+                </div>
+
+                <!-- Filter Tabs -->
+                <div class="flex items-center justify-between gap-2">
+                    <div class="flex bg-slate-200/80 p-0.5 rounded-lg text-xs font-medium flex-1">
+                        <button onclick="setTypeFilter('all')" id="tabAll" class="flex-1 py-1 rounded-md bg-white text-slate-900 shadow-sm font-semibold transition">All</button>
+                        <button onclick="setTypeFilter('odf')" id="tabOdf" class="flex-1 py-1 rounded-md text-slate-600 hover:text-slate-900 transition">With ODF</button>
+                        <button onclick="setTypeFilter('line')" id="tabLine" class="flex-1 py-1 rounded-md text-slate-600 hover:text-slate-900 transition">Routes</button>
+                    </div>
+                    <span id="resultsCount" class="text-[11px] font-semibold text-slate-500 shrink-0">0 items</span>
+                </div>
+            </div>
+
+            <!-- Scrollable Sites & Routes List -->
+            <div id="recordsList" class="flex-1 overflow-y-auto p-2.5 space-y-2 bg-slate-100/70">
+                <!-- Cards injected dynamically -->
+            </div>
+        </aside>
+
+        <!-- CENTER / MAIN PANEL: Site ODF Rack & Core Manager -->
+        <section id="odfWorkspacePanel" class="hidden md:flex flex-1 flex-col bg-slate-50 h-full overflow-hidden border-r border-slate-200 z-10">
+            <!-- Dynamic Site ODF Workspace injected here -->
+            <div id="odfContentContainer" class="flex-1 flex flex-col h-full overflow-hidden"></div>
+        </section>
+
+        <!-- RIGHT PANEL: Collapsible Interactive Map -->
+        <section id="mapPanel" class="hidden lg:block w-[32%] xl:w-[34%] h-full relative z-0 shrink-0">
+            <div id="map" class="w-full h-full"></div>
+            
+            <!-- Floating Map Controls -->
+            <div class="absolute bottom-5 left-3 right-3 z-[1000] bg-white/95 backdrop-blur-sm px-3 py-2 rounded-xl shadow-lg border border-slate-200 text-xs flex items-center justify-between">
+                <div class="flex items-center space-x-3">
+                    <div class="flex items-center space-x-1">
+                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-600 border border-white shadow-sm"></span>
+                        <span class="font-medium text-slate-700">ODF Site</span>
+                    </div>
+                    <div class="flex items-center space-x-1">
+                        <span class="w-2.5 h-2.5 rounded-full bg-blue-600 border border-white shadow-sm"></span>
+                        <span class="font-medium text-slate-700">KMZ Site</span>
+                    </div>
+                    <div class="flex items-center space-x-1">
+                        <span class="w-3.5 h-1 bg-amber-500 rounded-full"></span>
+                        <span class="font-medium text-slate-700">Fiber</span>
+                    </div>
+                </div>
+                <button onclick="fitMapToBounds()" class="text-blue-600 hover:text-blue-800 font-semibold flex items-center gap-1" title="Zoom to fit all">
+                    <i data-lucide="maximize-2" class="w-3.5 h-3.5"></i> Fit
+                </button>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- ========================================== -->
+    <!-- MODALS (No browser alert/confirm used)     -->
+    <!-- ========================================== -->
+
+    <!-- 1. Add / Edit Site Modal -->
+    <div id="siteModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
+            <div class="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
+                <h3 id="siteModalTitle" class="font-bold text-base flex items-center gap-2">
+                    <i data-lucide="radio-tower" class="w-4 h-4 text-emerald-400"></i>
+                    <span>Add New Site / Exchange</span>
+                </h3>
+                <button onclick="closeModal('siteModal')" class="text-slate-400 hover:text-white">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <form id="siteForm" onsubmit="saveSiteForm(event)" class="p-5 space-y-3.5 text-sm">
+                <input type="hidden" id="editSiteId">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Site ID / Name *</label>
+                    <input type="text" id="siteNameInput" required placeholder="e.g. M-169 or YNB-POP-01" class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Region / Folder</label>
+                    <input type="text" id="siteFolderInput" placeholder="e.g. DNC O&M Backbone" class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Latitude (Optional)</label>
+                        <input type="number" step="any" id="siteLatInput" placeholder="24.0895" class="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Longitude (Optional)</label>
+                        <input type="number" step="any" id="siteLngInput" placeholder="38.0618" class="w-full px-3 py-2 border border-slate-300 rounded-xl font-mono text-xs focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Site Notes / Address</label>
+                    <textarea id="siteDescInput" rows="2" placeholder="Cabinet details, power info, access keys..." class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none"></textarea>
+                </div>
+                <div class="pt-2 flex justify-end gap-2">
+                    <button type="button" onclick="closeModal('siteModal')" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl transition">Cancel</button>
+                    <button type="submit" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl shadow-sm transition">Save Site</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 2. Add ODF Rack Modal -->
+    <div id="addRackModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-md w-full overflow-hidden border border-slate-200">
+            <div class="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
+                <h3 class="font-bold text-base flex items-center gap-2">
+                    <i data-lucide="server" class="w-4 h-4 text-blue-400"></i>
+                    <span>Add ODF Rack to <span id="rackModalSiteName" class="text-blue-300">Site</span></span>
+                </h3>
+                <button onclick="closeModal('addRackModal')" class="text-slate-400 hover:text-white">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <form onsubmit="saveNewRack(event)" class="p-5 space-y-4 text-sm">
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Rack Name / Label *</label>
+                    <input type="text" id="newRackName" required placeholder="e.g. ODF-01 (144F Main Rack)" class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Fiber Capacity (Auto-Generates All Cores) *</label>
+                    <select id="newRackCapacity" onchange="toggleCustomCapacity(this.value)" class="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none font-medium">
+                        <option value="144" selected>144F ODF Rack (12 Trays × 12 Cores)</option>
+                        <option value="96">96F ODF Rack (8 Trays × 12 Cores)</option>
+                        <option value="288">288F ODF Rack (24 Trays × 12 Cores)</option>
+                        <option value="72">72F ODF Rack (6 Trays × 12 Cores)</option>
+                        <option value="48">48F ODF Rack (4 Trays × 12 Cores)</option>
+                        <option value="24">24F ODF Rack (2 Trays × 12 Cores)</option>
+                        <option value="12">12F ODF Box (1 Tray × 12 Cores)</option>
+                        <option value="custom">Custom Core Count...</option>
+                    </select>
+                </div>
+                <div id="customCapacityDiv" class="hidden">
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Enter Number of Cores</label>
+                    <input type="number" id="customCapacityInput" min="1" max="576" placeholder="e.g. 64" class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Incoming Cable / Route Info (Optional)</label>
+                    <input type="text" id="newRackCable" placeholder="e.g. Trunk Cable #01 (Armored G.652D)" class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                </div>
+                <div class="bg-blue-50 border border-blue-200 rounded-xl p-3 text-xs text-blue-800 flex items-start gap-2">
+                    <i data-lucide="sparkles" class="w-4 h-4 text-blue-600 shrink-0 mt-0.5"></i>
+                    <span>All cores (1 to N) will be created automatically with standard TIA-598 fiber colors & tray numbers so you can start filling destinations right away!</span>
+                </div>
+                <div class="pt-1 flex justify-end gap-2">
+                    <button type="button" onclick="closeModal('addRackModal')" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl transition">Cancel</button>
+                    <button type="submit" class="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl shadow-sm transition">Create Rack</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 3. Edit Single Core Modal -->
+    <div id="editCoreModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200">
+            <div class="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
+                <div class="flex items-center gap-2.5">
+                    <span id="coreModalColorDot" class="w-4 h-4 rounded-full border-2 border-white shadow"></span>
+                    <h3 class="font-bold text-base">
+                        Edit Core #<span id="coreModalNumber">1</span> <span id="coreModalColorName" class="text-xs font-normal text-slate-300 ml-1">(Blue)</span>
+                    </h3>
+                </div>
+                <button onclick="closeModal('editCoreModal')" class="text-slate-400 hover:text-white">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <form onsubmit="saveCoreEdit(event)" class="p-5 space-y-3.5 text-sm">
+                <input type="hidden" id="editCoreIndex">
+                
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Destination Site (Kis Site Ja Raha Hai) *</label>
+                        <input type="text" id="coreDestSite" list="siteSuggestions" placeholder="e.g. M-170 or Yanbu POP" class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none font-semibold text-slate-900">
+                        <datalist id="siteSuggestions"></datalist>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Destination ODF / Port</label>
+                        <input type="text" id="coreDestPort" placeholder="e.g. ODF-02 / Port 14" class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Status</label>
+                        <select id="coreStatus" class="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none font-medium">
+                            <option value="Active">🟢 Active (In Use)</option>
+                            <option value="Spare">⚪ Spare (Free)</option>
+                            <option value="Reserved">🟡 Reserved</option>
+                            <option value="Faulty">🔴 Faulty / Cut</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Cable ID / Tube</label>
+                        <input type="text" id="coreCableId" placeholder="e.g. CBL-144-A" class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Distance / OTDR Loss</label>
+                        <input type="text" id="coreOtdr" placeholder="e.g. 14.2 km / 2.8 dB" class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Service / Client / Technical Remarks</label>
+                    <textarea id="coreRemarks" rows="2" placeholder="e.g. 10G DWDM Link, Customer Circuit ID, Splice joint info..." class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none"></textarea>
+                </div>
+
+                <div class="pt-2 flex items-center justify-between">
+                    <button type="button" onclick="clearSingleCore()" class="px-3 py-2 text-xs text-red-600 hover:bg-red-50 font-semibold rounded-xl transition">
+                        Clear Core to Spare
+                    </button>
+                    <div class="flex gap-2">
+                        <button type="button" onclick="closeModal('editCoreModal')" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl transition">Cancel</button>
+                        <button type="submit" class="px-5 py-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold rounded-xl shadow-sm transition">Save Fiber Record</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 4. Bulk Assign Cores Modal (Assign Range 1 to 24 in seconds!) -->
+    <div id="bulkAssignModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden border border-slate-200">
+            <div class="bg-slate-900 text-white px-5 py-3.5 flex items-center justify-between">
+                <h3 class="font-bold text-base flex items-center gap-2">
+                    <i data-lucide="layers" class="w-4 h-4 text-amber-400"></i>
+                    <span>Bulk Assign Fiber Cores (Multiple Cores Together)</span>
+                </h3>
+                <button onclick="closeModal('bulkAssignModal')" class="text-slate-400 hover:text-white">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <form onsubmit="saveBulkAssign(event)" class="p-5 space-y-3.5 text-sm">
+                <div class="grid grid-cols-2 gap-3 bg-amber-50 p-3 rounded-xl border border-amber-200">
+                    <div>
+                        <label class="block text-xs font-bold text-amber-900 mb-1">From Core # *</label>
+                        <input type="number" id="bulkStartCore" min="1" required value="1" class="w-full px-3 py-2 border border-amber-300 rounded-lg bg-white font-mono font-bold focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-bold text-amber-900 mb-1">To Core # *</label>
+                        <input type="number" id="bulkEndCore" min="1" required value="12" class="w-full px-3 py-2 border border-amber-300 rounded-lg bg-white font-mono font-bold focus:outline-none">
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Destination Site *</label>
+                        <input type="text" id="bulkDestSite" list="siteSuggestions" required placeholder="e.g. M-170" class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none font-semibold">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Status</label>
+                        <select id="bulkStatus" class="w-full px-3 py-2 border border-slate-300 rounded-xl bg-white focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                            <option value="Active">🟢 Active (In Use)</option>
+                            <option value="Spare">⚪ Spare (Free)</option>
+                            <option value="Reserved">🟡 Reserved</option>
+                            <option value="Faulty">🔴 Faulty</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Cable ID / Trunk Name</label>
+                        <input type="text" id="bulkCableId" placeholder="e.g. M169-M170-24F" class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-700 mb-1">Distance / OTDR</label>
+                        <input type="text" id="bulkOtdr" placeholder="e.g. 12.5 km" class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Remarks for All Selected Cores</label>
+                    <input type="text" id="bulkRemarks" placeholder="e.g. Backbone link towards M-170 ODF-01" class="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:outline-none">
+                </div>
+
+                <div class="pt-2 flex justify-end gap-2">
+                    <button type="button" onclick="closeModal('bulkAssignModal')" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold rounded-xl transition">Cancel</button>
+                    <button type="submit" class="px-5 py-2 bg-amber-600 hover:bg-amber-700 text-white font-semibold rounded-xl shadow-sm transition">Apply to Range</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- 5. Custom Confirm Modal (For Reset / Delete Rack) -->
+    <div id="confirmModal" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-2xl max-w-sm w-full p-5 border border-slate-200 space-y-4">
+            <div class="flex items-center gap-3 text-red-600">
+                <div class="w-10 h-10 rounded-full bg-red-100 flex items-center justify-center shrink-0">
+                    <i data-lucide="alert-triangle" class="w-5 h-5"></i>
+                </div>
+                <h3 id="confirmModalTitle" class="font-bold text-base text-slate-900">Confirm Action</h3>
+            </div>
+            <p id="confirmModalText" class="text-xs text-slate-600 leading-relaxed">Are you sure?</p>
+            <div class="flex justify-end gap-2 pt-1">
+                <button onclick="closeModal('confirmModal')" class="px-4 py-2 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-xl">Cancel</button>
+                <button id="confirmModalBtn" class="px-4 py-2 bg-red-600 hover:bg-red-700 text-white text-xs font-semibold rounded-xl">Yes, Proceed</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Toast Notification Banner -->
+    <div id="toastBanner" class="hidden fixed bottom-5 right-5 z-50 bg-slate-900 text-white px-4 py-3 rounded-xl shadow-2xl border border-slate-700 flex items-center space-x-2.5 transition-all duration-300">
+        <i id="toastIcon" data-lucide="info" class="w-4 h-4 text-blue-400"></i>
+        <span id="toastMessage" class="text-xs sm:text-sm font-medium">Notification</span>
+    </div>
+
+    <!-- Loading Overlay -->
+    <div id="loadingOverlay" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-50 flex items-center justify-center">
+        <div class="bg-white p-6 rounded-2xl shadow-xl flex flex-col items-center space-y-3 max-w-xs text-center">
+            <div class="w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
+            <h3 class="font-bold text-slate-800 text-sm">Processing File...</h3>
+            <p class="text-xs text-slate-500">Extracting sites, fiber routes, and coordinates.</p>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. TIA-598 STANDARD 12-FIBER COLOR CODE
+        // ==========================================
+        const FIBER_COLORS = [
+            { name: 'Blue',   hex: '#2563eb', text: '#ffffff', border: '#1d4ed8' },
+            { name: 'Orange', hex: '#f97316', text: '#ffffff', border: '#c2410c' },
+            { name: 'Green',  hex: '#16a34a', text: '#ffffff', border: '#15803d' },
+            { name: 'Brown',  hex: '#78350f', text: '#ffffff', border: '#451a03' },
+            { name: 'Slate',  hex: '#64748b', text: '#ffffff', border: '#334155' },
+            { name: 'White',  hex: '#f8fafc', text: '#0f172a', border: '#94a3b8' },
+            { name: 'Red',    hex: '#dc2626', text: '#ffffff', border: '#991b1b' },
+            { name: 'Black',  hex: '#0f172a', text: '#ffffff', border: '#000000' },
+            { name: 'Yellow', hex: '#eab308', text: '#0f172a', border: '#a16207' },
+            { name: 'Violet', hex: '#9333ea', text: '#ffffff', border: '#6b21a8' },
+            { name: 'Rose',   hex: '#f43f5e', text: '#ffffff', border: '#be123c' },
+            { name: 'Aqua',   hex: '#06b6d4', text: '#0f172a', border: '#0e7490' }
+        ];
+
+        function getCoreColorInfo(coreNum) {
+            return FIBER_COLORS[(coreNum - 1) % 12];
+        }
+
+        function generateEmptyCores(count) {
+            const cores = [];
+            for (let i = 1; i <= count; i++) {
+                cores.push({
+                    coreNo: i,
+                    trayNo: Math.ceil(i / 12),
+                    destSite: '',
+                    destPort: '',
+                    cableId: '',
+                    otdr: '',
+                    status: 'Spare',
+                    remarks: ''
+                });
+            }
+            return cores;
+        }
+
+        // ==========================================
+        // 2. PRE-LOADED REALISTIC DEMO DATA (M-169)
+        // ==========================================
+        function createInitialSampleData() {
+            // Create Site M-169 with 144F Rack and 96F Rack as requested
+            const rack144Cores = generateEmptyCores(144);
+            // Populate sample active fibers on 144F Rack
+            const sample144Patches = [
+                { core: 1, dest: 'M-170', port: 'ODF-01 / P-01', cable: 'TRK-M169-M170 (144F)', otdr: '14.8 km / 2.9 dB', status: 'Active', rem: 'Main North Trunk - 100G DWDM' },
+                { core: 2, dest: 'M-170', port: 'ODF-01 / P-02', cable: 'TRK-M169-M170 (144F)', otdr: '14.8 km / 2.9 dB', status: 'Active', rem: 'Main North Trunk - RX' },
+                { core: 3, dest: 'M-170', port: 'ODF-01 / P-03', cable: 'TRK-M169-M170 (144F)', otdr: '14.8 km / 3.0 dB', status: 'Active', rem: 'Protection Path TX' },
+                { core: 4, dest: 'M-170', port: 'ODF-01 / P-04', cable: 'TRK-M169-M170 (144F)', otdr: '14.8 km / 3.0 dB', status: 'Active', rem: 'Protection Path RX' },
+                { core: 5, dest: 'M-170', port: 'ODF-01 / P-05', cable: 'TRK-M169-M170 (144F)', otdr: '14.8 km / 3.1 dB', status: 'Reserved', rem: 'Reserved for 5G Tower Expansion' },
+                { core: 6, dest: 'M-170', port: 'ODF-01 / P-06', cable: 'TRK-M169-M170 (144F)', otdr: '8.2 km / Break', status: 'Faulty', rem: 'High loss at Joint Box #JB-14' },
+                { core: 13, dest: 'M-168', port: 'ODF-02 / P-01', cable: 'TRK-M169-M168 (144F)', otdr: '19.4 km / 3.8 dB', status: 'Active', rem: 'South Backbone Express TX' },
+                { core: 14, dest: 'M-168', port: 'ODF-02 / P-02', cable: 'TRK-M169-M168 (144F)', otdr: '19.4 km / 3.8 dB', status: 'Active', rem: 'South Backbone Express RX' },
+                { core: 25, dest: 'YNB-POP-01 (Yanbu Main)', port: 'RACK-04 / P-12', cable: 'YNB-RING-144F', otdr: '42.1 km / 8.1 dB', status: 'Active', rem: 'Direct Express Core to Yanbu Exchange' },
+                { core: 26, dest: 'YNB-POP-01 (Yanbu Main)', port: 'RACK-04 / P-13', cable: 'YNB-RING-144F', otdr: '42.1 km / 8.2 dB', status: 'Active', rem: 'Direct Express Core to Yanbu Exchange' }
+            ];
+            sample144Patches.forEach(p => {
+                const idx = p.core - 1;
+                rack144Cores[idx] = {
+                    ...rack144Cores[idx],
+                    destSite: p.dest,
+                    destPort: p.port,
+                    cableId: p.cable,
+                    otdr: p.otdr,
+                    status: p.status,
+                    remarks: p.rem
+                };
+            });
+
+            // Populate sample active fibers on 96F Rack
+            const rack96Cores = generateEmptyCores(96);
+            const sample96Patches = [
+                { core: 1, dest: 'M-169-B (Local BTS Tower)', port: 'FTTA-01 / P-01', cable: 'DROP-96F-LOCAL', otdr: '0.45 km / 0.3 dB', status: 'Active', rem: 'STC / Mobily Macro Sector 1' },
+                { core: 2, dest: 'M-169-B (Local BTS Tower)', port: 'FTTA-01 / P-02', cable: 'DROP-96F-LOCAL', otdr: '0.45 km / 0.3 dB', status: 'Active', rem: 'STC / Mobily Macro Sector 2' },
+                { core: 3, dest: 'J-104 (Junction Node)', port: 'ODF-01 / P-07', cable: 'SPUR-96F-J104', otdr: '6.3 km / 1.4 dB', status: 'Active', rem: 'Industrial Area Spur Link' },
+                { core: 4, dest: 'J-104 (Junction Node)', port: 'ODF-01 / P-08', cable: 'SPUR-96F-J104', otdr: '6.3 km / 1.4 dB', status: 'Active', rem: 'Industrial Area Spur Link Return' }
+            ];
+            sample96Patches.forEach(p => {
+                const idx = p.core - 1;
+                rack96Cores[idx] = {
+                    ...rack96Cores[idx],
+                    destSite: p.dest,
+                    destPort: p.port,
+                    cableId: p.cable,
+                    otdr: p.otdr,
+                    status: p.status,
+                    remarks: p.rem
+                };
+            });
+
+            return [
+                {
+                    id: 'site-m169',
+                    type: 'point',
+                    name: 'M-169',
+                    folder: 'DNC O&M (J-T-J-H-Q-M-Y)',
+                    lat: 24.0895,
+                    lng: 38.0618,
+                    description: 'Main Optical Repeater & Distribution Cabin M-169. Equipped with 1x 144F ODF Rack and 1x 96F ODF Rack. DC Power: -48V Dual Rectifier.',
+                    racks: [
+                        {
+                            id: 'rack-144-m169',
+                            name: 'Rack 1: 144F ODF (Backbone)',
+                            capacity: 144,
+                            cableInfo: '144-Core Armored G.652D Underground',
+                            cores: rack144Cores
+                        },
+                        {
+                            id: 'rack-96-m169',
+                            name: 'Rack 2: 96F ODF (Access & Spur)',
+                            capacity: 96,
+                            cableInfo: '96-Core ADSS / Local Distribution',
+                            cores: rack96Cores
+                        }
+                    ]
+                },
+                {
+                    id: 'site-m170',
+                    type: 'point',
+                    name: 'M-170',
+                    folder: 'DNC O&M (J-T-J-H-Q-M-Y)',
+                    lat: 24.1650,
+                    lng: 38.0120,
+                    description: 'North Repeater Site M-170. Connected via 144F Backbone from M-169.',
+                    racks: [
+                        {
+                            id: 'rack-144-m170',
+                            name: 'ODF-01 (144F)',
+                            capacity: 144,
+                            cableInfo: 'Incoming from M-169',
+                            cores: generateEmptyCores(144)
+                        }
+                    ]
+                },
+                {
+                    id: 'site-m168',
+                    type: 'point',
+                    name: 'M-168',
+                    folder: 'DNC O&M (J-T-J-H-Q-M-Y)',
+                    lat: 23.9820,
+                    lng: 38.1450,
+                    description: 'South Repeater Site M-168. Connected via 144F Backbone from M-169.',
+                    racks: []
+                },
+                {
+                    id: 'route-m168-m170',
+                    type: 'line',
+                    name: 'OFC-TRUNK: M-168 ↔ M-169 ↔ M-170 (144F)',
+                    folder: 'DNC O&M (J-T-J-H-Q-M-Y)',
+                    coordinates: [
+                        [23.9820, 38.1450],
+                        [24.0895, 38.0618],
+                        [24.1650, 38.0120]
+                    ],
+                    description: 'Primary 144-Core Underground Optical Fiber Route connecting M-168, M-169, and M-170.'
+                }
+            ];
+        }
+
+        // ==========================================
+        // 3. STATE MANAGEMENT & LOCAL STORAGE
+        // ==========================================
+        const STORAGE_KEY = 'fibertrack_om_database_v2';
+        let allFeatures = [];
+        let selectedSiteId = null;
+        let selectedRackId = null;
+        let currentTypeFilter = 'all';
+        let coreStatusFilter = 'ALL';
+        let coreTrayFilter = 'ALL';
+        let coreInnerSearch = '';
+
+        let map;
+        let markersLayer;
+        let routesLayer;
+        let featureLayersMap = {};
+
+        function loadDatabase() {
+            try {
+                const saved = localStorage.getItem(STORAGE_KEY);
+                if (saved) {
+                    const parsed = JSON.parse(saved);
+                    if (Array.isArray(parsed) && parsed.length > 0) {
+                        allFeatures = parsed;
+                        return;
+                    }
+                }
+            } catch (e) {
+                console.error("Failed to read localStorage:", e);
+            }
+            allFeatures = createInitialSampleData();
+            saveDatabase();
+        }
+
+        function saveDatabase() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(allFeatures));
+                const badge = document.getElementById('saveStatusBadge');
+                if (badge) {
+                    badge.innerHTML = `<i data-lucide="check-circle-2" class="w-3 h-3"></i> Saved Locally`;
+                    lucide.createIcons();
+                }
+            } catch (e) {
+                showToast("Storage full! Please download a JSON Backup.", "error");
+            }
+        }
+
+        // ==========================================
+        // 4. INITIALIZE APP
+        // ==========================================
+        window.onload = function() {
+            initMap();
+            loadDatabase();
+            
+            // Select M-169 by default if present, otherwise first point
+            const m169 = allFeatures.find(f => f.name.toUpperCase().includes('M-169')) || allFeatures.find(f => f.type === 'point');
+            if (m169) {
+                selectedSiteId = m169.id;
+                if (m169.racks && m169.racks.length > 0) {
+                    selectedRackId = m169.racks[0].id;
+                }
+            }
+
+            updateGlobalStats();
+            renderMapFeatures();
+            filterRecords();
+            renderOdfWorkspace();
+            fitMapToBounds();
+            lucide.createIcons();
+        };
+
+        function initMap() {
+            const streetLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                maxZoom: 19,
+                attribution: '© OpenStreetMap'
+            });
+
+            const satelliteLayer = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+                maxZoom: 19,
+                attribution: '© Esri Satellite'
+            });
+
+            map = L.map('map', {
+                center: [24.0895, 38.0618],
+                zoom: 10,
+                layers: [streetLayer]
+            });
+
+            L.control.layers({ "Street": streetLayer, "Satellite": satelliteLayer }, null, { position: 'topright' }).addTo(map);
+            routesLayer = L.featureGroup().addTo(map);
+            markersLayer = L.featureGroup().addTo(map);
+        }
+
+        // ==========================================
+        // 5. SIDEBAR SEARCH & LIST RENDERING
+        // ==========================================
+        function setTypeFilter(type) {
+            currentTypeFilter = type;
+            const tabs = {
+                'all': document.getElementById('tabAll'),
+                'odf': document.getElementById('tabOdf'),
+                'line': document.getElementById('tabLine')
+            };
+            Object.keys(tabs).forEach(k => {
+                tabs[k].className = (k === type)
+                    ? "flex-1 py-1 rounded-md bg-white text-slate-900 shadow-sm font-semibold transition"
+                    : "flex-1 py-1 rounded-md text-slate-600 hover:text-slate-900 transition";
+            });
+            filterRecords();
+        }
+
+        function clearSearch() {
+            document.getElementById('searchInput').value = '';
+            filterRecords();
+        }
+
+        function filterRecords() {
+            const query = document.getElementById('searchInput').value.toLowerCase().trim();
+            const clearBtn = document.getElementById('clearSearchBtn');
+            clearBtn.classList.toggle('hidden', query.length === 0);
+
+            const filtered = allFeatures.filter(item => {
+                const hasRacks = item.type === 'point' && item.racks && item.racks.length > 0;
+                if (currentTypeFilter === 'odf' && !hasRacks) return false;
+                if (currentTypeFilter === 'line' && item.type !== 'line') return false;
+
+                if (!query) return true;
+
+                // Search in Site/Route Name, Folder, Description
+                if (item.name.toLowerCase().includes(query)) return true;
+                if ((item.folder || '').toLowerCase().includes(query)) return true;
+                if (stripHtml(item.description || '').toLowerCase().includes(query)) return true;
+
+                // Deep Search inside ODF Racks & Cores (Destination Site, Cable ID, Remarks, Core #)
+                if (hasRacks) {
+                    for (let rack of item.racks) {
+                        if (rack.name.toLowerCase().includes(query)) return true;
+                        if ((rack.cableInfo || '').toLowerCase().includes(query)) return true;
+                        for (let c of rack.cores) {
+                            if (c.destSite && c.destSite.toLowerCase().includes(query)) return true;
+                            if (c.cableId && c.cableId.toLowerCase().includes(query)) return true;
+                            if (c.remarks && c.remarks.toLowerCase().includes(query)) return true;
+                            if (`core ${c.coreNo}` === query || `#${c.coreNo}` === query) return true;
+                        }
+                    }
+                }
+                return false;
+            });
+
+            document.getElementById('resultsCount').textContent = `${filtered.length} items`;
+            renderSidebarList(filtered, query);
+        }
+
+        function renderSidebarList(items, query = '') {
+            const listContainer = document.getElementById('recordsList');
+            listContainer.innerHTML = '';
+
+            if (items.length === 0) {
+                listContainer.innerHTML = `
+                    <div class="text-center py-10 px-4">
+                        <p class="text-sm font-semibold text-slate-700">No matching sites or fibers</p>
+                        <p class="text-xs text-slate-500 mt-1">Click "+ Add Site" above to create a new site record.</p>
+                    </div>
+                `;
+                return;
+            }
+
+            const displayItems = items.slice(0, 150);
+
+            displayItems.forEach(item => {
+                const isPoint = item.type === 'point';
+                const isSelected = item.id === selectedSiteId;
+                const racks = item.racks || [];
+                const totalCores = racks.reduce((sum, r) => sum + r.capacity, 0);
+                const activeCores = racks.reduce((sum, r) => sum + r.cores.filter(c => c.status === 'Active').length, 0);
+
+                // Check if query matched a specific core inside this site
+                let matchedCoreNote = '';
+                if (query && isPoint && racks.length > 0) {
+                    for (let r of racks) {
+                        const hit = r.cores.find(c =>
+                            (c.destSite && c.destSite.toLowerCase().includes(query)) ||
+                            (c.cableId && c.cableId.toLowerCase().includes(query)) ||
+                            (c.remarks && c.remarks.toLowerCase().includes(query))
+                        );
+                        if (hit) {
+                            matchedCoreNote = `Match in ${r.name}: Core #${hit.coreNo} → ${hit.destSite || hit.cableId}`;
+                            break;
+                        }
+                    }
+                }
+
+                const card = document.createElement('div');
+                card.onclick = () => selectSiteOrRoute(item.id);
+                card.className = `cursor-pointer p-3 rounded-xl border transition-all ${
+                    isSelected
+                        ? 'bg-blue-50/90 border-blue-500 ring-1 ring-blue-500 shadow-sm'
+                        : 'bg-white border-slate-200 hover:border-blue-300 hover:shadow-sm'
+                }`;
+
+                card.innerHTML = `
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="flex items-start gap-2.5 min-w-0">
+                            <div class="mt-0.5 w-7 h-7 rounded-lg shrink-0 flex items-center justify-center ${
+                                !isPoint ? 'bg-amber-100 text-amber-700' :
+                                racks.length > 0 ? 'bg-emerald-100 text-emerald-700' : 'bg-blue-100 text-blue-700'
+                            }">
+                                <i data-lucide="${!isPoint ? 'route' : racks.length > 0 ? 'server' : 'map-pin'}" class="w-3.5 h-3.5"></i>
+                            </div>
+                            <div class="min-w-0">
+                                <h4 class="text-sm font-bold text-slate-900 truncate">${escapeHtml(item.name)}</h4>
+                                <p class="text-[11px] text-slate-500 truncate">${escapeHtml(item.folder || 'General')}</p>
+                            </div>
+                        </div>
+                        ${racks.length > 0 ? `
+                            <span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-600 text-white">
+                                ${racks.length} ${racks.length === 1 ? 'Rack' : 'Racks'}
+                            </span>
+                        ` : ''}
+                    </div>
+
+                    ${racks.length > 0 ? `
+                        <div class="mt-2 flex flex-wrap items-center gap-1.5">
+                            ${racks.map(r => `<span class="text-[10px] font-mono font-semibold px-1.5 py-0.5 bg-slate-100 border border-slate-200 text-slate-700 rounded">${r.capacity}F</span>`).join('')}
+                            <span class="text-[10px] text-emerald-700 font-semibold ml-auto">${activeCores}/${totalCores} Active</span>
+                        </div>
+                    ` : ''}
+
+                    ${matchedCoreNote ? `
+                        <div class="mt-2 px-2 py-1 bg-amber-50 border border-amber-200 rounded-lg text-[11px] text-amber-900 font-medium truncate">
+                            <i data-lucide="sparkles" class="w-3 h-3 inline mr-1 text-amber-600"></i>${escapeHtml(matchedCoreNote)}
+                        </div>
+                    ` : ''}
+                `;
+                listContainer.appendChild(card);
+            });
+
+            lucide.createIcons();
+        }
+
+        function selectSiteOrRoute(id) {
+            selectedSiteId = id;
+            const item = allFeatures.find(f => f.id === id);
+            if (!item) return;
+
+            if (item.type === 'point') {
+                if (item.racks && item.racks.length > 0) {
+                    // Keep current rack if it belongs to this site, else pick first
+                    if (!item.racks.some(r => r.id === selectedRackId)) {
+                        selectedRackId = item.racks[0].id;
+                    }
+                } else {
+                    selectedRackId = null;
+                }
+            }
+
+            coreStatusFilter = 'ALL';
+            coreTrayFilter = 'ALL';
+            coreInnerSearch = '';
+
+            filterRecords();
+            renderOdfWorkspace();
+
+            // Fly map to selected item
+            const layer = featureLayersMap[id];
+            if (layer) {
+                if (item.type === 'point' && item.lat && item.lng) {
+                    map.flyTo([item.lat, item.lng], 14, { duration: 1 });
+                    setTimeout(() => layer.openPopup(), 400);
+                } else if (item.type === 'line') {
+                    map.flyToBounds(layer.getBounds(), { padding: [40, 40], duration: 1 });
+                }
+            }
+
+            // Switch to ODF Details view on mobile automatically
+            if (window.innerWidth < 768) {
+                switchMobileView('odf');
+            }
+        }
+
+        // ==========================================
+        // 6. CENTER WORKSPACE: SITE & ODF RACK MANAGER
+        // ==========================================
+        function renderOdfWorkspace() {
+            const container = document.getElementById('odfContentContainer');
+            const site = allFeatures.find(f => f.id === selectedSiteId);
+
+            if (!site) {
+                container.innerHTML = `
+                    <div class="flex-1 flex flex-col items-center justify-center p-8 text-center">
+                        <div class="w-16 h-16 bg-blue-100 text-blue-600 rounded-2xl flex items-center justify-center mb-4">
+                            <i data-lucide="server" class="w-8 h-8"></i>
+                        </div>
+                        <h2 class="text-lg font-bold text-slate-800">Select a Site to View ODF Racks & Fibers</h2>
+                        <p class="text-xs text-slate-500 max-w-md mt-1">Search for a site like <strong>M-169</strong> on the left or upload your KMZ file to manage 144F / 96F ODF fiber records.</p>
+                    </div>
+                `;
+                lucide.createIcons();
+                return;
+            }
+
+            // If user clicked a Fiber Line/Route instead of a Site Point
+            if (site.type === 'line') {
+                const km = calculateRouteKm(site.coordinates).toFixed(2);
+                container.innerHTML = `
+                    <div class="p-6 space-y-4 overflow-y-auto">
+                        <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                            <span class="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-amber-100 text-amber-800">
+                                <i data-lucide="route" class="w-3.5 h-3.5"></i> Fiber Optic Route
+                            </span>
+                            <h2 class="text-xl font-bold text-slate-900">${escapeHtml(site.name)}</h2>
+                            <p class="text-xs text-slate-500">Folder: ${escapeHtml(site.folder || 'General')}</p>
+                            <div class="grid grid-cols-2 gap-3 pt-2">
+                                <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+                                    <div class="text-[11px] text-slate-500">Estimated Route Distance</div>
+                                    <div class="text-lg font-bold text-emerald-700">${km} km</div>
+                                </div>
+                                <div class="bg-slate-50 p-3 rounded-xl border border-slate-200">
+                                    <div class="text-[11px] text-slate-500">GPS Waypoints</div>
+                                    <div class="text-lg font-bold text-slate-800">${site.coordinates.length} pts</div>
+                                </div>
+                            </div>
+                            ${site.description ? `<div class="pt-2 border-t border-slate-100 text-xs text-slate-700 leading-relaxed">${site.description}</div>` : ''}
+                        </div>
+                    </div>
+                `;
+                lucide.createIcons();
+                return;
+            }
+
+            // Site Point View with ODF Racks
+            const racks = site.racks || [];
+            const activeRack = racks.find(r => r.id === selectedRackId) || racks[0] || null;
+            if (activeRack && activeRack.id !== selectedRackId) {
+                selectedRackId = activeRack.id;
+            }
+
+            const hasCoords = typeof site.lat === 'number' && typeof site.lng === 'number' && !isNaN(site.lat);
+            const gmapsUrl = hasCoords ? `https://www.google.com/maps/dir/?api=1&destination=${site.lat},${site.lng}` : null;
+
+            // Calculate overall site fiber stats
+            const totalSiteCores = racks.reduce((s, r) => s + r.capacity, 0);
+            const activeSiteCores = racks.reduce((s, r) => s + r.cores.filter(c => c.status === 'Active').length, 0);
+            const faultySiteCores = racks.reduce((s, r) => s + r.cores.filter(c => c.status === 'Faulty').length, 0);
+
+            let html = `
+                <!-- Site Top Summary Card -->
+                <div class="bg-white border-b border-slate-200 px-4 sm:px-6 py-4 shrink-0">
+                    <div class="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <h2 class="text-xl sm:text-2xl font-bold text-slate-900">${escapeHtml(site.name)}</h2>
+                                <button onclick="openEditSiteModal('${site.id}')" class="p-1.5 text-slate-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition" title="Edit Site Info">
+                                    <i data-lucide="pencil" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+                            <p class="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-2">
+                                <span><i data-lucide="folder" class="w-3 h-3 inline mr-1"></i>${escapeHtml(site.folder || 'General')}</span>
+                                ${hasCoords ? `<span class="font-mono text-slate-600 bg-slate-100 px-2 py-0.5 rounded">${site.lat.toFixed(5)}, ${site.lng.toFixed(5)}</span>` : ''}
+                            </p>
+                        </div>
+
+                        <div class="flex items-center gap-2">
+                            ${gmapsUrl ? `
+                                <a href="${gmapsUrl}" target="_blank" rel="noopener noreferrer" class="px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold rounded-xl shadow-sm flex items-center gap-1.5 transition">
+                                    <i data-lucide="navigation" class="w-3.5 h-3.5"></i> Navigate
+                                </a>
+                            ` : ''}
+                            <button onclick="openAddRackModal()" class="px-3.5 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-xl shadow-sm flex items-center gap-1.5 transition">
+                                <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add ODF Rack
+                            </button>
+                        </div>
+                    </div>
+
+                    ${site.description ? `<p class="text-xs text-slate-600 mt-2.5 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200/80">${escapeHtml(stripHtml(site.description))}</p>` : ''}
+
+                    <!-- Site Fiber Summary Counters -->
+                    <div class="grid grid-cols-4 gap-2 sm:gap-3 mt-3.5">
+                        <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+                            <div class="text-[10px] uppercase font-semibold text-slate-400">ODF Racks</div>
+                            <div class="text-base sm:text-lg font-bold text-slate-800">${racks.length}</div>
+                        </div>
+                        <div class="bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
+                            <div class="text-[10px] uppercase font-semibold text-slate-400">Total Cores</div>
+                            <div class="text-base sm:text-lg font-bold text-blue-600">${totalSiteCores}F</div>
+                        </div>
+                        <div class="bg-emerald-50/70 border border-emerald-200 rounded-xl px-3 py-2">
+                            <div class="text-[10px] uppercase font-semibold text-emerald-700">Active</div>
+                            <div class="text-base sm:text-lg font-bold text-emerald-700">${activeSiteCores}</div>
+                        </div>
+                        <div class="bg-red-50/70 border border-red-200 rounded-xl px-3 py-2">
+                            <div class="text-[10px] uppercase font-semibold text-red-700">Faulty</div>
+                            <div class="text-base sm:text-lg font-bold text-red-600">${faultySiteCores}</div>
+                        </div>
+                    </div>
+
+                    <!-- Rack Switcher Tabs -->
+                    ${racks.length > 0 ? `
+                        <div class="flex items-center gap-2 mt-4 overflow-x-auto pb-1">
+                            ${racks.map(r => {
+                                const isTabActive = activeRack && r.id === activeRack.id;
+                                const rActiveCount = r.cores.filter(c => c.status === 'Active').length;
+                                return `
+                                    <button onclick="selectRack('${r.id}')" class="px-3.5 py-2 rounded-xl text-xs font-bold border transition shrink-0 flex items-center gap-2 ${
+                                        isTabActive
+                                            ? 'bg-slate-900 text-white border-slate-900 shadow-sm'
+                                            : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-100'
+                                    }">
+                                        <i data-lucide="server" class="w-3.5 h-3.5 ${isTabActive ? 'text-blue-400' : 'text-slate-400'}"></i>
+                                        <span>${escapeHtml(r.name)}</span>
+                                        <span class="px-1.5 py-0.5 rounded text-[10px] font-mono ${isTabActive ? 'bg-slate-700 text-emerald-300' : 'bg-slate-100 text-slate-600'}">
+                                            ${rActiveCount}/${r.capacity}
+                                        </span>
+                                    </button>
+                                `;
+                            }).join('')}
+                        </div>
+                    ` : ''}
+                </div>
+            `;
+
+            // If no ODF Racks exist on this site yet
+            if (!activeRack) {
+                html += `
+                    <div class="flex-1 flex flex-col items-center justify-center p-6 text-center">
+                        <div class="w-14 h-14 bg-slate-200 text-slate-500 rounded-2xl flex items-center justify-center mb-3">
+                            <i data-lucide="server-off" class="w-7 h-7"></i>
+                        </div>
+                        <h3 class="text-base font-bold text-slate-800">No ODF Racks Added to ${escapeHtml(site.name)} Yet</h3>
+                        <p class="text-xs text-slate-500 max-w-sm mt-1">Click below to add a <strong>144F</strong> or <strong>96F</strong> ODF Rack and start recording where each fiber core goes.</p>
+                        <button onclick="openAddRackModal()" class="mt-4 px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold rounded-xl shadow-sm flex items-center gap-2">
+                            <i data-lucide="plus-circle" class="w-4 h-4"></i> Add 144F / 96F ODF Rack
+                        </button>
+                    </div>
+                `;
+                container.innerHTML = html;
+                lucide.createIcons();
+                return;
+            }
+
+            // Active Rack Toolbar & Core-by-Core Table
+            const totalTrays = Math.ceil(activeRack.capacity / 12);
+            let trayOptions = '<option value="ALL">All Trays (1 - ' + totalTrays + ')</option>';
+            for (let t = 1; t <= totalTrays; t++) {
+                const startC = (t - 1) * 12 + 1;
+                const endC = Math.min(t * 12, activeRack.capacity);
+                trayOptions += `<option value="${t}" ${coreTrayFilter == t ? 'selected' : ''}>Tray ${t} (Cores ${startC}-${endC})</option>`;
+            }
+
+            // Filter cores inside active rack
+            const filteredCores = activeRack.cores.filter(c => {
+                if (coreStatusFilter !== 'ALL' && c.status !== coreStatusFilter) return false;
+                if (coreTrayFilter !== 'ALL' && c.trayNo != coreTrayFilter) return false;
+                if (coreInnerSearch) {
+                    const q = coreInnerSearch.toLowerCase();
+                    const matchDest = (c.destSite || '').toLowerCase().includes(q);
+                    const matchPort = (c.destPort || '').toLowerCase().includes(q);
+                    const matchCbl = (c.cableId || '').toLowerCase().includes(q);
+                    const matchRem = (c.remarks || '').toLowerCase().includes(q);
+                    const matchNum = String(c.coreNo) === q;
+                    if (!matchDest && !matchPort && !matchCbl && !matchRem && !matchNum) return false;
+                }
+                return true;
+            });
+
+            html += `
+                <!-- Rack Controls Bar -->
+                <div class="bg-slate-100 border-b border-slate-200 px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-2 shrink-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <!-- Inner Core Search -->
+                        <div class="relative">
+                            <i data-lucide="search" class="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"></i>
+                            <input type="text" value="${escapeHtml(coreInnerSearch)}" oninput="updateCoreFilters('search', this.value)" placeholder="Filter destination, core..." class="pl-8 pr-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs w-44 sm:w-52 focus:outline-none focus:ring-2 focus:ring-blue-500">
+                        </div>
+
+                        <!-- Tray Dropdown -->
+                        <select onchange="updateCoreFilters('tray', this.value)" class="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-700 focus:outline-none">
+                            ${trayOptions}
+                        </select>
+
+                        <!-- Status Filter -->
+                        <select onchange="updateCoreFilters('status', this.value)" class="px-2.5 py-1.5 bg-white border border-slate-300 rounded-lg text-xs font-medium text-slate-700 focus:outline-none">
+                            <option value="ALL" ${coreStatusFilter === 'ALL' ? 'selected' : ''}>All Status</option>
+                            <option value="Active" ${coreStatusFilter === 'Active' ? 'selected' : ''}>🟢 Active Only</option>
+                            <option value="Spare" ${coreStatusFilter === 'Spare' ? 'selected' : ''}>⚪ Spare Only</option>
+                            <option value="Reserved" ${coreStatusFilter === 'Reserved' ? 'selected' : ''}>🟡 Reserved</option>
+                            <option value="Faulty" ${coreStatusFilter === 'Faulty' ? 'selected' : ''}>🔴 Faulty</option>
+                        </select>
+                    </div>
+
+                    <div class="flex items-center gap-2">
+                        <button onclick="openBulkAssignModal()" class="px-3 py-1.5 bg-amber-500 hover:bg-amber-600 text-white text-xs font-semibold rounded-lg shadow-sm flex items-center gap-1.5 transition" title="Assign multiple cores at once">
+                            <i data-lucide="layers" class="w-3.5 h-3.5"></i> Bulk Assign
+                        </button>
+                        <button onclick="confirmDeleteRack('${activeRack.id}')" class="p-1.5 bg-white hover:bg-red-50 text-slate-400 hover:text-red-600 border border-slate-300 rounded-lg transition" title="Delete this ODF Rack">
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Scrollable Fiber Core Table -->
+                <div class="flex-1 overflow-auto bg-white">
+                    <table class="w-full text-left border-collapse">
+                        <thead class="bg-slate-800 text-slate-200 text-[11px] uppercase tracking-wider sticky top-0 z-10">
+                            <tr>
+                                <th class="py-2.5 px-3 font-semibold w-20">Core #</th>
+                                <th class="py-2.5 px-3 font-semibold w-28">Color / Tray</th>
+                                <th class="py-2.5 px-3 font-semibold">Destination Site (Going To)</th>
+                                <th class="py-2.5 px-3 font-semibold hidden sm:table-cell">Dest. ODF / Port</th>
+                                <th class="py-2.5 px-3 font-semibold hidden xl:table-cell">Cable / OTDR</th>
+                                <th class="py-2.5 px-3 font-semibold w-24">Status</th>
+                                <th class="py-2.5 px-3 font-semibold text-right w-16">Edit</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-200 text-xs">
+                            ${filteredCores.map(core => {
+                                const colorObj = getCoreColorInfo(core.coreNo);
+                                const statusBadge = getStatusBadgeHTML(core.status);
+                                const isAssigned = core.destSite && core.destSite.trim() !== '';
+
+                                return `
+                                    <tr onclick="openEditCoreModal(${core.coreNo})" class="cursor-pointer hover:bg-blue-50/70 transition ${isAssigned ? 'bg-white' : 'bg-slate-50/40'}">
+                                        <td class="py-2.5 px-3 font-mono font-bold text-slate-900">
+                                            #${String(core.coreNo).padStart(3, '0')}
+                                        </td>
+                                        <td class="py-2.5 px-3">
+                                            <div class="flex items-center gap-1.5">
+                                                <span class="w-3.5 h-3.5 rounded-full shrink-0 shadow-xs" style="background-color: ${colorObj.hex}; border: 1.5px solid ${colorObj.border};"></span>
+                                                <span class="font-medium text-slate-700">${colorObj.name}</span>
+                                            </div>
+                                            <div class="text-[10px] text-slate-400">Tray ${core.trayNo}</div>
+                                        </td>
+                                        <td class="py-2.5 px-3">
+                                            ${isAssigned ? `
+                                                <div class="font-bold text-slate-900 flex items-center gap-1.5">
+                                                    <i data-lucide="arrow-right-circle" class="w-3.5 h-3.5 text-blue-600 shrink-0"></i>
+                                                    <span>${escapeHtml(core.destSite)}</span>
+                                                </div>
+                                                ${core.remarks ? `<div class="text-[11px] text-slate-500 mt-0.5 line-clamp-1">${escapeHtml(core.remarks)}</div>` : ''}
+                                            ` : `
+                                                <span class="text-slate-400 italic">Click to assign destination...</span>
+                                            `}
+                                        </td>
+                                        <td class="py-2.5 px-3 hidden sm:table-cell font-mono text-[11px] text-slate-600">
+                                            ${escapeHtml(core.destPort || '-')}
+                                        </td>
+                                        <td class="py-2.5 px-3 hidden xl:table-cell">
+                                            <div class="text-[11px] font-medium text-slate-700">${escapeHtml(core.cableId || '-')}</div>
+                                            ${core.otdr ? `<div class="text-[10px] font-mono text-slate-400">${escapeHtml(core.otdr)}</div>` : ''}
+                                        </td>
+                                        <td class="py-2.5 px-3">
+                                            ${statusBadge}
+                                        </td>
+                                        <td class="py-2.5 px-3 text-right">
+                                            <button class="p-1.5 text-blue-600 hover:bg-blue-100 rounded-lg transition">
+                                                <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+                                            </button>
+                                        </td>
+                                    </tr>
+                                `;
+                            }).join('')}
+                        </tbody>
+                    </table>
+                </div>
+            `;
+
+            container.innerHTML = html;
+            lucide.createIcons();
+        }
+
+        function getStatusBadgeHTML(status) {
+            switch (status) {
+                case 'Active':
+                    return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-200"><span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>Active</span>`;
+                case 'Faulty':
+                    return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-red-100 text-red-800 border border-red-200"><span class="w-1.5 h-1.5 rounded-full bg-red-600"></span>Faulty</span>`;
+                case 'Reserved':
+                    return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200"><span class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>Reserved</span>`;
+                default:
+                    return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-500 border border-slate-200">Spare</span>`;
+            }
+        }
+
+        function selectRack(rackId) {
+            selectedRackId = rackId;
+            coreTrayFilter = 'ALL';
+            renderOdfWorkspace();
+        }
+
+        function updateCoreFilters(type, val) {
+            if (type === 'search') coreInnerSearch = val;
+            if (type === 'tray') coreTrayFilter = val;
+            if (type === 'status') coreStatusFilter = val;
+            renderOdfWorkspace();
+        }
+
+        // ==========================================
+        // 7. ADD / EDIT SITES, RACKS & CORES
+        // ==========================================
+        function openAddSiteModal() {
+            document.getElementById('editSiteId').value = '';
+            document.getElementById('siteModalTitle').innerHTML = `<i data-lucide="radio-tower" class="w-4 h-4 text-emerald-400"></i><span>Add New Site / Exchange</span>`;
+            document.getElementById('siteForm').reset();
+            document.getElementById('siteModal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function openEditSiteModal(siteId) {
+            const site = allFeatures.find(f => f.id === siteId);
+            if (!site) return;
+
+            document.getElementById('editSiteId').value = site.id;
+            document.getElementById('siteModalTitle').innerHTML = `<i data-lucide="pencil" class="w-4 h-4 text-blue-400"></i><span>Edit Site Details</span>`;
+            document.getElementById('siteNameInput').value = site.name;
+            document.getElementById('siteFolderInput').value = site.folder || '';
+            document.getElementById('siteLatInput').value = site.lat || '';
+            document.getElementById('siteLngInput').value = site.lng || '';
+            document.getElementById('siteDescInput').value = stripHtml(site.description || '');
+            document.getElementById('siteModal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function saveSiteForm(e) {
+            e.preventDefault();
+            const editId = document.getElementById('editSiteId').value;
+            const name = document.getElementById('siteNameInput').value.trim();
+            const folder = document.getElementById('siteFolderInput').value.trim() || 'Manual Sites';
+            const lat = parseFloat(document.getElementById('siteLatInput').value);
+            const lng = parseFloat(document.getElementById('siteLngInput').value);
+            const desc = document.getElementById('siteDescInput').value.trim();
+
+            if (editId) {
+                const site = allFeatures.find(f => f.id === editId);
+                if (site) {
+                    site.name = name;
+                    site.folder = folder;
+                    site.lat = isNaN(lat) ? site.lat : lat;
+                    site.lng = isNaN(lng) ? site.lng : lng;
+                    site.description = desc;
+                }
+                showToast(`Updated site ${name}`, 'success');
+            } else {
+                const newSite = {
+                    id: 'site-' + Date.now(),
+                    type: 'point',
+                    name: name,
+                    folder: folder,
+                    lat: isNaN(lat) ? 24.0895 : lat,
+                    lng: isNaN(lng) ? 38.0618 : lng,
+                    description: desc,
+                    racks: []
+                };
+                allFeatures.unshift(newSite);
+                selectedSiteId = newSite.id;
+                selectedRackId = null;
+                showToast(`Added new site ${name}`, 'success');
+            }
+
+            saveDatabase();
+            closeModal('siteModal');
+            updateGlobalStats();
+            renderMapFeatures();
+            filterRecords();
+            renderOdfWorkspace();
+        }
+
+        function openAddRackModal() {
+            const site = allFeatures.find(f => f.id === selectedSiteId);
+            if (!site) return;
+
+            document.getElementById('rackModalSiteName').textContent = site.name;
+            const nextNum = (site.racks ? site.racks.length : 0) + 1;
+            document.getElementById('newRackName').value = `Rack ${nextNum}: 144F ODF`;
+            document.getElementById('newRackCapacity').value = '144';
+            document.getElementById('customCapacityDiv').classList.add('hidden');
+            document.getElementById('newRackCable').value = '';
+            document.getElementById('addRackModal').classList.remove('hidden');
+        }
+
+        function toggleCustomCapacity(val) {
+            const div = document.getElementById('customCapacityDiv');
+            div.classList.toggle('hidden', val !== 'custom');
+            const nameInput = document.getElementById('newRackName');
+            if (val !== 'custom' && nameInput.value.includes('ODF')) {
+                nameInput.value = nameInput.value.replace(/\d+F/, `${val}F`);
+            }
+        }
+
+        function saveNewRack(e) {
+            e.preventDefault();
+            const site = allFeatures.find(f => f.id === selectedSiteId);
+            if (!site) return;
+
+            const rackName = document.getElementById('newRackName').value.trim();
+            const capSelect = document.getElementById('newRackCapacity').value;
+            let capacity = parseInt(capSelect, 10);
+            if (capSelect === 'custom') {
+                capacity = parseInt(document.getElementById('customCapacityInput').value, 10) || 24;
+            }
+            const cableInfo = document.getElementById('newRackCable').value.trim();
+
+            const newRack = {
+                id: 'rack-' + Date.now(),
+                name: rackName,
+                capacity: capacity,
+                cableInfo: cableInfo,
+                cores: generateEmptyCores(capacity)
+            };
+
+            if (!site.racks) site.racks = [];
+            site.racks.push(newRack);
+            selectedRackId = newRack.id;
+
+            saveDatabase();
+            closeModal('addRackModal');
+            updateGlobalStats();
+            renderMapFeatures();
+            filterRecords();
+            renderOdfWorkspace();
+            showToast(`Created ${rackName} (${capacity} cores)`, 'success');
+        }
+
+        function confirmDeleteRack(rackId) {
+            const site = allFeatures.find(f => f.id === selectedSiteId);
+            if (!site || !site.racks) return;
+            const rack = site.racks.find(r => r.id === rackId);
+            if (!rack) return;
+
+            document.getElementById('confirmModalTitle').textContent = `Delete ${rack.name}?`;
+            document.getElementById('confirmModalText').textContent = `This will permanently remove ${rack.name} and all ${rack.capacity} core records inside ${site.name}.`;
+            document.getElementById('confirmModalBtn').onclick = () => {
+                site.racks = site.racks.filter(r => r.id !== rackId);
+                selectedRackId = site.racks.length > 0 ? site.racks[0].id : null;
+                saveDatabase();
+                closeModal('confirmModal');
+                updateGlobalStats();
+                filterRecords();
+                renderOdfWorkspace();
+                showToast(`Deleted ${rack.name}`, 'info');
+            };
+            document.getElementById('confirmModal').classList.remove('hidden');
+        }
+
+        // Single Core Editor
+        function populateSiteSuggestions() {
+            const datalist = document.getElementById('siteSuggestions');
+            datalist.innerHTML = '';
+            allFeatures.filter(f => f.type === 'point').forEach(s => {
+                const opt = document.createElement('option');
+                opt.value = s.name;
+                datalist.appendChild(opt);
+            });
+        }
+
+        function openEditCoreModal(coreNo) {
+            const site = allFeatures.find(f => f.id === selectedSiteId);
+            if (!site || !site.racks) return;
+            const rack = site.racks.find(r => r.id === selectedRackId);
+            if (!rack) return;
+
+            const core = rack.cores.find(c => c.coreNo === coreNo);
+            if (!core) return;
+
+            populateSiteSuggestions();
+
+            const colorObj = getCoreColorInfo(coreNo);
+            document.getElementById('editCoreIndex').value = coreNo;
+            document.getElementById('coreModalNumber').textContent = coreNo;
+            document.getElementById('coreModalColorName').textContent = `(${colorObj.name} - Tray ${core.trayNo})`;
+            document.getElementById('coreModalColorDot').style.backgroundColor = colorObj.hex;
+
+            document.getElementById('coreDestSite').value = core.destSite || '';
+            document.getElementById('coreDestPort').value = core.destPort || '';
+            document.getElementById('coreStatus').value = core.destSite && core.status === 'Spare' ? 'Active' : (core.status || 'Active');
+            document.getElementById('coreCableId').value = core.cableId || rack.cableInfo || '';
+            document.getElementById('coreOtdr').value = core.otdr || '';
+            document.getElementById('coreRemarks').value = core.remarks || '';
+
+            document.getElementById('editCoreModal').classList.remove('hidden');
+            setTimeout(() => document.getElementById('coreDestSite').focus(), 100);
+        }
+
+        function saveCoreEdit(e) {
+            e.preventDefault();
+            const site = allFeatures.find(f => f.id === selectedSiteId);
+            const rack = site?.racks?.find(r => r.id === selectedRackId);
+            const coreNo = parseInt(document.getElementById('editCoreIndex').value, 10);
+            const core = rack?.cores?.find(c => c.coreNo === coreNo);
+            if (!core) return;
+
+            core.destSite = document.getElementById('coreDestSite').value.trim();
+            core.destPort = document.getElementById('coreDestPort').value.trim();
+            core.status = document.getElementById('coreStatus').value;
+            core.cableId = document.getElementById('coreCableId').value.trim();
+            core.otdr = document.getElementById('coreOtdr').value.trim();
+            core.remarks = document.getElementById('coreRemarks').value.trim();
+
+            saveDatabase();
+            closeModal('editCoreModal');
+            updateGlobalStats();
+            filterRecords();
+            renderOdfWorkspace();
+            showToast(`Saved Core #${coreNo} → ${core.destSite || 'Updated'}`, 'success');
+        }
+
+        function clearSingleCore() {
+            const site = allFeatures.find(f => f.id === selectedSiteId);
+            const rack = site?.racks?.find(r => r.id === selectedRackId);
+            const coreNo = parseInt(document.getElementById('editCoreIndex').value, 10);
+            const core = rack?.cores?.find(c => c.coreNo === coreNo);
+            if (!core) return;
+
+            core.destSite = '';
+            core.destPort = '';
+            core.cableId = '';
+            core.otdr = '';
+            core.status = 'Spare';
+            core.remarks = '';
+
+            saveDatabase();
+            closeModal('editCoreModal');
+            updateGlobalStats();
+            filterRecords();
+            renderOdfWorkspace();
+            showToast(`Core #${coreNo} reset to Spare`, 'info');
+        }
+
+        // Bulk Assign Range
+        function openBulkAssignModal() {
+            const site = allFeatures.find(f => f.id === selectedSiteId);
+            const rack = site?.racks?.find(r => r.id === selectedRackId);
+            if (!rack) return;
+
+            populateSiteSuggestions();
+            document.getElementById('bulkStartCore').max = rack.capacity;
+            document.getElementById('bulkEndCore').max = rack.capacity;
+            document.getElementById('bulkCableId').value = rack.cableInfo || '';
+            document.getElementById('bulkAssignModal').classList.remove('hidden');
+        }
+
+        function saveBulkAssign(e) {
+            e.preventDefault();
+            const site = allFeatures.find(f => f.id === selectedSiteId);
+            const rack = site?.racks?.find(r => r.id === selectedRackId);
+            if (!rack) return;
+
+            const start = Math.max(1, parseInt(document.getElementById('bulkStartCore').value, 10));
+            const end = Math.min(rack.capacity, parseInt(document.getElementById('bulkEndCore').value, 10));
+            const destSite = document.getElementById('bulkDestSite').value.trim();
+            const status = document.getElementById('bulkStatus').value;
+            const cableId = document.getElementById('bulkCableId').value.trim();
+            const otdr = document.getElementById('bulkOtdr').value.trim();
+            const remarks = document.getElementById('bulkRemarks').value.trim();
+
+            if (start > end) {
+                showToast("Start Core cannot be greater than End Core.", "error");
+                return;
+            }
+
+            let count = 0;
+            for (let i = start; i <= end; i++) {
+                const c = rack.cores.find(item => item.coreNo === i);
+                if (c) {
+                    c.destSite = destSite;
+                    c.status = status;
+                    if (cableId) c.cableId = cableId;
+                    if (otdr) c.otdr = otdr;
+                    if (remarks) c.remarks = remarks;
+                    count++;
+                }
+            }
+
+            saveDatabase();
+            closeModal('bulkAssignModal');
+            updateGlobalStats();
+            filterRecords();
+            renderOdfWorkspace();
+            showToast(`Assigned ${count} cores (#${start} to #${end}) → ${destSite}`, 'success');
+        }
+
+        // ==========================================
+        // 8. KMZ / KML UPLOAD (MERGES WITH ODF DATA)
+        // ==========================================
+        async function handleFileUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const fileName = file.name;
+            const ext = fileName.split('.').pop().toLowerCase();
+            showLoading(true);
+
+            try {
+                let kmlText = '';
+                if (ext === 'kmz') {
+                    const zip = await JSZip.loadAsync(file);
+                    let kmlFile = zip.file('doc.kml');
+                    if (!kmlFile) {
+                        const kmlFiles = Object.keys(zip.files).filter(n => n.toLowerCase().endsWith('.kml'));
+                        if (kmlFiles.length > 0) kmlFile = zip.file(kmlFiles[0]);
+                    }
+                    if (!kmlFile) throw new Error("No .kml file found inside this .kmz archive.");
+                    kmlText = await kmlFile.async('string');
+                } else if (ext === 'kml') {
+                    kmlText = await file.text();
+                } else {
+                    throw new Error("Please select a valid .kmz or .kml file.");
+                }
+
+                const parsedFeatures = parseKML(kmlText);
+                if (parsedFeatures.length === 0) {
+                    throw new Error("No valid sites or routes found in this file.");
+                }
+
+                // Merge with existing sites so user's custom ODF racks are NEVER lost!
+                let addedCount = 0;
+                parsedFeatures.forEach(newItem => {
+                    const existing = allFeatures.find(
+                        f => f.type === newItem.type && f.name.toLowerCase() === newItem.name.toLowerCase()
+                    );
+                    if (existing) {
+                        // Update coordinates & description while preserving existing.racks
+                        if (newItem.type === 'point') {
+                            existing.lat = newItem.lat;
+                            existing.lng = newItem.lng;
+                        } else {
+                            existing.coordinates = newItem.coordinates;
+                        }
+                        if (newItem.description) existing.description = newItem.description;
+                        existing.folder = newItem.folder;
+                    } else {
+                        allFeatures.push(newItem);
+                        addedCount++;
+                    }
+                });
+
+                document.getElementById('loadedFileName').textContent = `Active KMZ: ${fileName}`;
+                saveDatabase();
+                updateGlobalStats();
+                renderMapFeatures();
+                filterRecords();
+                fitMapToBounds();
+                showToast(`Imported ${parsedFeatures.length} KMZ records (${addedCount} new sites added)!`, 'success');
+            } catch (err) {
+                showToast(err.message || "Error reading KMZ file.", 'error');
+            } finally {
+                showLoading(false);
+                event.target.value = '';
+            }
+        }
+
+        function parseKML(kmlString) {
+            const parser = new DOMParser();
+            const xmlDoc = parser.parseFromString(kmlString, "text/xml");
+            const features = [];
+            let idCounter = Date.now();
+
+            function getFolderName(node) {
+                let parent = node.parentNode;
+                const folders = [];
+                while (parent && parent.nodeName !== 'Document' && parent.nodeName !== 'kml') {
+                    if (parent.nodeName === 'Folder') {
+                        const nameEl = Array.from(parent.children).find(el => el.nodeName === 'name');
+                        if (nameEl && nameEl.textContent.trim()) folders.unshift(nameEl.textContent.trim());
+                    }
+                    parent = parent.parentNode;
+                }
+                return folders.length > 0 ? folders.join(' / ') : 'KMZ Imported';
+            }
+
+            const placemarks = xmlDoc.getElementsByTagName('Placemark');
+            for (let pm of placemarks) {
+                const nameEl = pm.getElementsByTagName('name')[0];
+                const descEl = pm.getElementsByTagName('description')[0];
+                const name = nameEl ? nameEl.textContent.trim() : `Site-${idCounter}`;
+                const desc = descEl ? descEl.textContent.trim() : '';
+                const folder = getFolderName(pm);
+
+                const pointEl = pm.getElementsByTagName('Point')[0];
+                if (pointEl) {
+                    const coordsEl = pointEl.getElementsByTagName('coordinates')[0];
+                    if (coordsEl) {
+                        const parts = coordsEl.textContent.trim().split(',');
+                        const lng = parseFloat(parts[0]);
+                        const lat = parseFloat(parts[1]);
+                        if (!isNaN(lat) && !isNaN(lng)) {
+                            features.push({
+                                id: `kml-pt-${idCounter++}`,
+                                type: 'point',
+                                name,
+                                folder,
+                                lat,
+                                lng,
+                                description: desc,
+                                racks: []
+                            });
+                        }
+                    }
+                }
+
+                const lineEls = pm.getElementsByTagName('LineString');
+                for (let lineEl of lineEls) {
+                    const coordsEl = lineEl.getElementsByTagName('coordinates')[0];
+                    if (coordsEl) {
+                        const pairs = coordsEl.textContent.trim().split(/\s+/);
+                        const latLngs = [];
+                        for (let p of pairs) {
+                            const parts = p.split(',');
+                            const lng = parseFloat(parts[0]);
+                            const lat = parseFloat(parts[1]);
+                            if (!isNaN(lat) && !isNaN(lng)) latLngs.push([lat, lng]);
+                        }
+                        if (latLngs.length >= 2) {
+                            features.push({
+                                id: `kml-ln-${idCounter++}`,
+                                type: 'line',
+                                name,
+                                folder,
+                                coordinates: latLngs,
+                                description: desc
+                            });
+                        }
+                    }
+                }
+            }
+            return features;
+        }
+
+        // ==========================================
+        // 9. EXPORT / IMPORT JSON BACKUP (100% FREE)
+        // ==========================================
+        function exportBackupJSON() {
+            const dataStr = JSON.stringify(allFeatures, null, 2);
+            const blob = new Blob([dataStr], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            const dateStr = new Date().toISOString().slice(0, 10);
+            a.href = url;
+            a.download = `FiberTrack_ODF_Backup_${dateStr}.json`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showToast("Backup downloaded! Save it on Google Drive or WhatsApp.", "success");
+        }
+
+        async function importBackupJSON(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            try {
+                const text = await file.text();
+                const imported = JSON.parse(text);
+                if (!Array.isArray(imported)) throw new Error("Invalid backup file format.");
+
+                allFeatures = imported;
+                saveDatabase();
+                const firstSite = allFeatures.find(f => f.type === 'point');
+                selectedSiteId = firstSite ? firstSite.id : null;
+                selectedRackId = firstSite?.racks?.[0]?.id || null;
+
+                updateGlobalStats();
+                renderMapFeatures();
+                filterRecords();
+                renderOdfWorkspace();
+                fitMapToBounds();
+                showToast(`Restored ${allFeatures.length} records from backup!`, "success");
+            } catch (err) {
+                showToast("Failed to restore backup file.", "error");
+            } finally {
+                event.target.value = '';
+            }
+        }
+
+        function openResetConfirmModal() {
+            document.getElementById('confirmModalTitle').textContent = "Reset to M-169 Sample Data?";
+            document.getElementById('confirmModalText').textContent = "This will replace current data with the M-169 (144F + 96F) demo records. Download a Backup first if you have unsaved work.";
+            document.getElementById('confirmModalBtn').onclick = () => {
+                allFeatures = createInitialSampleData();
+                saveDatabase();
+                selectedSiteId = 'site-m169';
+                selectedRackId = 'rack-144-m169';
+                closeModal('confirmModal');
+                updateGlobalStats();
+                renderMapFeatures();
+                filterRecords();
+                renderOdfWorkspace();
+                fitMapToBounds();
+                showToast("Reset to M-169 demo data.", "info");
+            };
+            document.getElementById('confirmModal').classList.remove('hidden');
+        }
+
+        // ==========================================
+        // 10. MAP RENDERING & HELPERS
+        // ==========================================
+        function renderMapFeatures() {
+            markersLayer.clearLayers();
+            routesLayer.clearLayers();
+            featureLayersMap = {};
+
+            allFeatures.forEach(item => {
+                if (item.type === 'point' && typeof item.lat === 'number' && typeof item.lng === 'number') {
+                    const hasOdf = item.racks && item.racks.length > 0;
+                    const pinColor = hasOdf ? '#059669' : '#2563eb';
+                    const icon = L.divIcon({
+                        className: 'custom-site-pin',
+                        html: `<div style="background-color: ${pinColor}; width: 16px; height: 16px; border-radius: 50%; border: 3px solid white; box-shadow: 0 2px 6px rgba(0,0,0,0.4);"></div>`,
+                        iconSize: [16, 16],
+                        iconAnchor: [8, 8],
+                        popupAnchor: [0, -10]
+                    });
+
+                    const marker = L.marker([item.lat, item.lng], { icon });
+                    const gmapsUrl = `https://www.google.com/maps/dir/?api=1&destination=${item.lat},${item.lng}`;
+                    const rackSummary = hasOdf
+                        ? item.racks.map(r => `<span class="inline-block bg-emerald-100 text-emerald-800 font-mono text-[10px] font-bold px-1.5 py-0.5 rounded mr-1">${r.capacity}F</span>`).join('')
+                        : '<span class="text-slate-400 text-[11px]">No ODF racks yet</span>';
+
+                    marker.bindPopup(`
+                        <div class="text-slate-800">
+                            <div class="${hasOdf ? 'bg-emerald-700' : 'bg-blue-600'} text-white px-3 py-2">
+                                <div class="font-bold text-sm">${escapeHtml(item.name)}</div>
+                                <div class="text-[10px] opacity-85">${escapeHtml(item.folder || '')}</div>
+                            </div>
+                            <div class="p-3 space-y-2 text-xs">
+                                <div>${rackSummary}</div>
+                                <div class="flex gap-1.5 pt-1">
+                                    <button onclick="selectSiteOrRoute('${item.id}')" class="flex-1 py-1.5 px-2 bg-slate-900 text-white font-semibold rounded-lg text-[11px]">Open ODF</button>
+                                    <a href="${gmapsUrl}" target="_blank" rel="noopener noreferrer" class="flex-1 py-1.5 px-2 bg-emerald-600 !text-white font-semibold rounded-lg text-[11px] text-center no-underline">Navigate</a>
+                                </div>
+                            </div>
+                        </div>
+                    `);
+                    marker.addTo(markersLayer);
+                    featureLayersMap[item.id] = marker;
+                } else if (item.type === 'line' && item.coordinates) {
+                    const polyline = L.polyline(item.coordinates, { color: '#f59e0b', weight: 4, opacity: 0.85 });
+                    polyline.bindPopup(`<div class="p-3 text-xs font-bold text-slate-800">${escapeHtml(item.name)}</div>`);
+                    polyline.addTo(routesLayer);
+                    featureLayersMap[item.id] = polyline;
+                }
+            });
+        }
+
+        function fitMapToBounds() {
+            const layers = [...markersLayer.getLayers(), ...routesLayer.getLayers()];
+            if (layers.length > 0) {
+                map.fitBounds(L.featureGroup(layers).getBounds(), { padding: [30, 30] });
+            }
+        }
+
+        function updateGlobalStats() {
+            const sites = allFeatures.filter(f => f.type === 'point');
+            let activeCores = 0;
+            sites.forEach(s => {
+                (s.racks || []).forEach(r => {
+                    activeCores += r.cores.filter(c => c.status === 'Active').length;
+                });
+            });
+            document.getElementById('statSitesMob').textContent = sites.length;
+            document.getElementById('statCoresMob').textContent = activeCores;
+        }
+
+        function switchMobileView(view) {
+            const sidebar = document.getElementById('sidebarPanel');
+            const odfPanel = document.getElementById('odfWorkspacePanel');
+            const mapPanel = document.getElementById('mapPanel');
+            const btnList = document.getElementById('btnMobileList');
+            const btnOdf = document.getElementById('btnMobileOdf');
+            const btnMap = document.getElementById('btnMobileMap');
+
+            [sidebar, odfPanel, mapPanel].forEach(el => el.classList.add('hidden'));
+            [btnList, btnOdf, btnMap].forEach(b => b.className = "px-2.5 py-1 rounded-md text-slate-300 font-medium");
+
+            if (view === 'list') {
+                sidebar.classList.remove('hidden');
+                btnList.className = "px-2.5 py-1 rounded-md bg-blue-600 text-white font-medium";
+            } else if (view === 'odf') {
+                odfPanel.classList.remove('hidden');
+                odfPanel.classList.add('flex');
+                btnOdf.className = "px-2.5 py-1 rounded-md bg-blue-600 text-white font-medium";
+            } else {
+                mapPanel.classList.remove('hidden');
+                btnMap.className = "px-2.5 py-1 rounded-md bg-blue-600 text-white font-medium";
+                setTimeout(() => map.invalidateSize(), 100);
+            }
+        }
+
+        function closeModal(id) {
+            document.getElementById(id).classList.add('hidden');
+        }
+
+        function calculateRouteKm(coords) {
+            let total = 0;
+            for (let i = 0; i < coords.length - 1; i++) {
+                const [lat1, lon1] = coords[i];
+                const [lat2, lon2] = coords[i + 1];
+                const R = 6371;
+                const dLat = (lat2 - lat1) * Math.PI / 180;
+                const dLon = (lon2 - lon1) * Math.PI / 180;
+                const a = Math.sin(dLat / 2) ** 2 + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) * Math.sin(dLon / 2) ** 2;
+                total += R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+            }
+            return total;
+        }
+
+        function showToast(message, type = 'info') {
+            const banner = document.getElementById('toastBanner');
+            const msgEl = document.getElementById('toastMessage');
+            const iconEl = document.getElementById('toastIcon');
+            msgEl.textContent = message;
+
+            iconEl.setAttribute('data-lucide', type === 'error' ? 'alert-circle' : type === 'success' ? 'check-circle-2' : 'info');
+            iconEl.className = `w-4 h-4 ${type === 'error' ? 'text-red-400' : type === 'success' ? 'text-emerald-400' : 'text-blue-400'}`;
+            lucide.createIcons();
+
+            banner.classList.remove('hidden');
+            clearTimeout(window._toastTimer);
+            window._toastTimer = setTimeout(() => banner.classList.add('hidden'), 3500);
+        }
+
+        function showLoading(show) {
+            document.getElementById('loadingOverlay').classList.toggle('hidden', !show);
+        }
+
+        function stripHtml(html) {
+            const tmp = document.createElement('div');
+            tmp.innerHTML = html;
+            return tmp.textContent || tmp.innerText || '';
+        }
+
+        function escapeHtml(text) {
+            if (!text) return '';
+            return String(text)
+                .replace(/&/g, "&amp;")
+                .replace(/</g, "&lt;")
+                .replace(/>/g, "&gt;")
+                .replace(/"/g, "&quot;")
+                .replace(/'/g, "&#039;");
+        }
+    </script>
+</body>
+</html>
